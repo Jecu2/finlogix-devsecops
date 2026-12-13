@@ -32,3 +32,33 @@ jobs:
           if ! aws cloudtrail describe-trails --query 'trailList[].{Nombre:Name,Region:HomeRegion}'; then
             echo '::warning::El laboratorio restringe la consulta de CloudTrail; revisar antes de desplegar.'
           fi
+      - name: Revisar las pilas existentes sin modificar recursos
+        shell: bash
+        run: |
+          for pila_finlogix in finlogix-base finlogix-app finlogix-monitoring; do
+            echo "PILA: $pila_finlogix"
+            if ! aws cloudformation describe-stacks --stack-name "$pila_finlogix" \
+              --query 'Stacks[0].{Pila:StackName,Estado:StackStatus,Parametros:Parameters[?ParameterKey==`IdentityMode` || ParameterKey==`ExistingInstanceProfile` || ParameterKey==`InstanceProfileName` || ParameterKey==`InstanceType` || ParameterKey==`AvailabilityZoneA` || ParameterKey==`AvailabilityZoneB`]}' \
+              --output json; then
+              echo "::warning::No se verifico $pila_finlogix. Puede no existir o la sesion puede carecer de permisos; revisar el error anterior."
+            fi
+          done
+      - name: Comprobar si CloudTrail esta registrando
+        shell: bash
+        run: |
+          if aws cloudtrail get-trail-status --name finlogix-audit \
+            --query '{IsLogging:IsLogging,UltimaEntrega:LatestDeliveryTime,ErrorEntrega:LatestDeliveryError}' \
+            --output json > "$RUNNER_TEMP/finlogix-trail-status.json"; then
+            cat "$RUNNER_TEMP/finlogix-trail-status.json"
+            python3 - "$RUNNER_TEMP/finlogix-trail-status.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          status = json.loads(Path(sys.argv[1]).read_text())
+          if status.get("IsLogging") is not True or status.get("ErrorEntrega"):
+              raise SystemExit("CloudTrail detenido o con error de entrega: revisar antes de desplegar.")
+          PY
+          else
+            echo '::warning::No se verifico el estado de CloudTrail. Revisar el error anterior; una consulta fallida no demuestra que este activo.'
+          fi
