@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.tfstate*
+__pycache__/
+*.pyc
+.venv/
+dist/
+secret.json
+app.json
+credentials
+.aws/

@@ -1,0 +1,140 @@
+name: 01 - FinLogix DevSecOps
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Crear o actualizar recursos AWS despues de los tres gates
+        type: boolean
+        default: false
+      identity_mode:
+        description: managed crea IAM limitado; existing requiere excepcion documentada del laboratorio
+        type: choice
+        options: [managed, existing]
+        default: managed
+      existing_profile:
+        description: Perfil precreado si se ha autorizado el modo existing
+        type: string
+        default: LabInstanceProfile
+      client_cidr:
+        description: Tu IP publica seguida de /32
+        type: string
+        default: 127.0.0.1/32
+      certificate_arn:
+        description: ARN ACM validado en us-east-1; vacio significa demostracion HTTP
+        type: string
+        default: ''
+      public_hostname:
+        description: Dominio que coincide con el certificado y apunta al ALB
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: finlogix-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  gitleaks:
+    name: Gate 1 - Gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with: {fetch-depth: 0, persist-credentials: false}
+      - name: Examinar historial completo sin revelar secretos
+        run: docker run --rm -v "$PWD:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --verbose
+  iac:
+    name: Gate 2 - CloudFormation y Checkov
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: Instalar validadores fijados
+        run: |
+          python3 -m venv /tmp/iac-tools
+          /tmp/iac-tools/bin/pip install cfn-lint==1.63.0 checkov==3.4.14
+      - name: Validar esquema CloudFormation
+        run: /tmp/iac-tools/bin/cfn-lint infra/bootstrap.yaml infra/template.yaml
+      - name: Bloquear SSH o RDP publicos y S3 sin cifrado, versionado o bloqueo publico
+        run: /tmp/iac-tools/bin/checkov -d infra --framework cloudformation --check CKV_AWS_19,CKV_AWS_21,CKV_AWS_23,CKV_AWS_24,CKV_AWS_25,CKV_AWS_53,CKV_AWS_54,CKV_AWS_55,CKV_AWS_56 --compact --skip-download
+  images:
+    name: Gate 3 - Docker y Trivy CRITICAL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: Comprobar autenticacion y tokens entre nodos
+        run: python3 -m unittest discover -s tests -v
+      - name: Construir ambas imagenes actualizando la base
+        env: {IMAGE_TAG: '${{ github.sha }}'}
+        run: |
+          docker build --pull -t "finlogix-frontend:$IMAGE_TAG" frontend
+          docker build --pull -t "finlogix-backend:$IMAGE_TAG" backend
+      - name: Probar contenedores con usuario no-root y sistema de archivos de solo lectura
+        env: {IMAGE_TAG: '${{ github.sha }}'}
+        run: bash scripts/container_smoke.sh
+      - name: Obtener Trivy de release inmutable y verificar checksum
+        run: |
+          mkdir -p /tmp/trivy-tool
+          cd /tmp/trivy-tool
+          curl --fail --location --retry 3 --silent --show-error https://github.com/aquasecurity/trivy/releases/download/v0.69.3/trivy_0.69.3_Linux-64bit.tar.gz -o trivy_0.69.3_Linux-64bit.tar.gz
+          curl --fail --location --retry 3 --silent --show-error https://github.com/aquasecurity/trivy/releases/download/v0.69.3/trivy_0.69.3_checksums.txt -o checksums.txt
+          sha256sum --ignore-missing -c checksums.txt
+          tar -xzf trivy_0.69.3_Linux-64bit.tar.gz trivy
+          ./trivy --version
+      - name: Bloquear vulnerabilidades criticas en frontend y backend
+        env: {IMAGE_TAG: '${{ github.sha }}'}
+        run: |
+          /tmp/trivy-tool/trivy image --image-src docker --scanners vuln --severity CRITICAL --exit-code 1 "finlogix-frontend:$IMAGE_TAG"
+          /tmp/trivy-tool/trivy image --image-src docker --scanners vuln --severity CRITICAL --exit-code 1 "finlogix-backend:$IMAGE_TAG"
+      - name: Conservar exactamente las imagenes examinadas
+        env: {IMAGE_TAG: '${{ github.sha }}'}
+        run: |
+          mkdir -p dist
+          docker image inspect "finlogix-frontend:$IMAGE_TAG" "finlogix-backend:$IMAGE_TAG" --format '{{.RepoTags}} {{.Id}}'
+          docker save "finlogix-frontend:$IMAGE_TAG" "finlogix-backend:$IMAGE_TAG" | gzip > dist/containers.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: containers
+          path: dist/containers.tgz
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+  deploy:
+    name: Desplegar y comprobar AWS
+    needs: [gitleaks, iac, images]
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_PAGER: ''
+      IDENTITY_MODE: ${{ inputs.identity_mode }}
+      EXISTING_PROFILE: ${{ inputs.existing_profile }}
+      CLIENT_CIDR: ${{ inputs.client_cidr }}
+      CERTIFICATE_ARN: ${{ inputs.certificate_arn }}
+      PUBLIC_HOSTNAME: ${{ inputs.public_hostname }}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: containers, path: dist}
+      - name: Validar sesion y entradas antes de crear recursos
+        run: |
+          aws sts get-caller-identity --query Arn --output text
+          python3 scripts/validate_inputs.py
+      - name: Crear o actualizar base CloudFormation
+        run: |
+          aws cloudformation deploy --stack-name finlogix-base --template-file infra/bootstrap.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --parameter-overrides "IdentityMode=$IDENTITY_MODE" "ExistingInstanceProfile=$EXISTING_PROFILE"
+      - name: Publicar imagenes aprobadas y desplegar red, ALB y nodos
+        run: bash scripts/deploy.sh
+      - name: Evidenciar dos nodos por AZ, salud y proteccion de API
+        run: python3 scripts/smoke_aws.py

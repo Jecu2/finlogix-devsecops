@@ -1,0 +1,328 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FinLogix - ALB y dos nodos Multi-AZ con Docker no-root
+Parameters:
+  ProjectName:
+    Type: String
+    Default: finlogix
+    AllowedPattern: '[a-z][a-z0-9-]{2,19}'
+  ArtifactBucketName:
+    Type: String
+  ReleaseKey:
+    Type: String
+    AllowedPattern: 'releases/[a-zA-Z0-9-]+/containers.tgz'
+  ReleaseSha256:
+    Type: String
+    AllowedPattern: '[a-f0-9]{64}'
+  ImageTag:
+    Type: String
+    AllowedPattern: '[a-f0-9]{40}'
+  SecretArn:
+    Type: String
+  InstanceProfileName:
+    Type: String
+  ClientCidr:
+    Type: String
+    AllowedPattern: '(\d{1,3}\.){3}\d{1,3}/32'
+    Description: IP publica del estudiante seguida de /32
+  RunnerCidr:
+    Type: String
+    AllowedPattern: '(\d{1,3}\.){3}\d{1,3}/32'
+    Description: IP /32 del runner que realiza las comprobaciones
+  CertificateArn:
+    Type: String
+    Default: ''
+    Description: Certificado ACM validado en us-east-1; vacio activa HTTP solo para laboratorio
+  PublicHostname:
+    Type: String
+    Default: ''
+    Description: Dominio que coincide con el certificado ACM y apunta al ALB
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues: [t3.micro, t3.small]
+  AvailabilityZoneA:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Default: us-east-1a
+  AvailabilityZoneB:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Default: us-east-1b
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+Conditions:
+  UseTLS: !Not [!Equals [!Ref CertificateArn, '']]
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{Key: Name, Value: !Sub '${ProjectName}-vpc'}]
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref Gateway
+  AlbSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref AvailabilityZoneA
+      CidrBlock: 10.20.0.0/24
+      Tags: [{Key: Name, Value: !Sub '${ProjectName}-alb-a'}]
+  AlbSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref AvailabilityZoneB
+      CidrBlock: 10.20.1.0/24
+      Tags: [{Key: Name, Value: !Sub '${ProjectName}-alb-b'}]
+  AppSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref AvailabilityZoneA
+      CidrBlock: 10.20.10.0/24
+      MapPublicIpOnLaunch: true
+      Tags: [{Key: Name, Value: !Sub '${ProjectName}-app-a-sg-isolated'}]
+  AppSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref AvailabilityZoneB
+      CidrBlock: 10.20.11.0/24
+      MapPublicIpOnLaunch: true
+      Tags: [{Key: Name, Value: !Sub '${ProjectName}-app-b-sg-isolated'}]
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref Vpc}
+  InternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Gateway
+  AlbRouteA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {RouteTableId: !Ref RouteTable, SubnetId: !Ref AlbSubnetA}
+  AlbRouteB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {RouteTableId: !Ref RouteTable, SubnetId: !Ref AlbSubnetB}
+  AppRouteA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {RouteTableId: !Ref RouteTable, SubnetId: !Ref AppSubnetA}
+  AppRouteB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {RouteTableId: !Ref RouteTable, SubnetId: !Ref AppSubnetB}
+  AlbSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Entrada ALB restringida a estudiante y runner
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !If [UseTLS, 443, 80]
+          ToPort: !If [UseTLS, 443, 80]
+          CidrIp: !Ref ClientCidr
+          Description: Acceso desde IP del estudiante
+        - IpProtocol: tcp
+          FromPort: !If [UseTLS, 443, 80]
+          ToPort: !If [UseTLS, 443, 80]
+          CidrIp: !Ref RunnerCidr
+          Description: Pruebas desde runner de GitHub
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          CidrIp: 10.20.0.0/16
+          Description: Frontend dentro de la VPC
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          CidrIp: 10.20.0.0/16
+          Description: Backend dentro de la VPC
+  AppSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Nodos solo aceptan al SG del balanceador
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 8080
+          ToPort: 8080
+          SourceSecurityGroupId: !Ref AlbSg
+          Description: Frontend exclusivamente desde ALB
+        - IpProtocol: tcp
+          FromPort: 8000
+          ToPort: 8000
+          SourceSecurityGroupId: !Ref AlbSg
+          Description: Backend exclusivamente desde ALB
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: APIs AWS y repositorios de paquetes por HTTPS
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: Repositorios de paquetes del sistema si usan HTTP
+  Alb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn: [InternetRoute, AlbRouteA, AlbRouteB]
+    Properties:
+      Type: application
+      Scheme: internet-facing
+      SecurityGroups: [!Ref AlbSg]
+      Subnets: [!Ref AlbSubnetA, !Ref AlbSubnetB]
+      LoadBalancerAttributes:
+        - {Key: routing.http.drop_invalid_header_fields.enabled, Value: 'true'}
+  FrontendTargets:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref Vpc
+      Port: 8080
+      Protocol: HTTP
+      TargetType: instance
+      HealthCheckPath: /
+      HealthCheckIntervalSeconds: 10
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Matcher: {HttpCode: '200'}
+      TargetGroupAttributes:
+        - {Key: deregistration_delay.timeout_seconds, Value: '15'}
+  BackendTargets:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref Vpc
+      Port: 8000
+      Protocol: HTTP
+      TargetType: instance
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 10
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Matcher: {HttpCode: '200'}
+      TargetGroupAttributes:
+        - {Key: deregistration_delay.timeout_seconds, Value: '15'}
+  HttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Alb
+      Port: !If [UseTLS, 443, 80]
+      Protocol: !If [UseTLS, HTTPS, HTTP]
+      Certificates: !If [UseTLS, [{CertificateArn: !Ref CertificateArn}], !Ref 'AWS::NoValue']
+      SslPolicy: !If [UseTLS, ELBSecurityPolicy-TLS13-1-2-2021-06, !Ref 'AWS::NoValue']
+      DefaultActions: [{Type: forward, TargetGroupArn: !Ref FrontendTargets}]
+  ApiRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpListener
+      Priority: 10
+      Conditions: [{Field: path-pattern, Values: ['/api/*', /health]}]
+      Actions: [{Type: forward, TargetGroupArn: !Ref BackendTargets}]
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref AmiId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile: {Name: !Ref InstanceProfileName}
+        SecurityGroupIds: [!Ref AppSg]
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: {VolumeType: gp3, VolumeSize: 12, Encrypted: true, DeleteOnTermination: true}
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -Eeuo pipefail
+            export AWS_DEFAULT_REGION='${AWS::Region}'
+            dnf install -y docker awscli-2 aws-cfn-bootstrap python3
+            signal_result() {
+              code=$?
+              /opt/aws/bin/cfn-signal -e "$code" --stack '${AWS::StackName}' --resource AppFleet --region '${AWS::Region}'
+            }
+            trap signal_result EXIT
+            systemctl enable --now docker
+            install -d -m 0700 /opt/finlogix
+            aws s3 cp 's3://${ArtifactBucketName}/${ReleaseKey}' /opt/finlogix/containers.tgz --only-show-errors
+            echo '${ReleaseSha256}  /opt/finlogix/containers.tgz' | sha256sum -c -
+            docker load --input /opt/finlogix/containers.tgz
+            # La credencial se obtiene en el host; no se imprime ni se incluye en UserData.
+            umask 077
+            aws secretsmanager get-secret-value --secret-id '${SecretArn}' --query SecretString --output text > /opt/finlogix/app.json
+            chown 10001:10001 /opt/finlogix/app.json
+            chmod 0400 /opt/finlogix/app.json
+            docker run -d --name backend --restart unless-stopped \
+              --user 10001:10001 --read-only --cap-drop ALL \
+              --security-opt no-new-privileges:true --pids-limit 128 --memory 192m \
+              --tmpfs /tmp:rw,noexec,nosuid,size=16m --log-opt max-size=10m --log-opt max-file=3 \
+              --mount type=bind,source=/opt/finlogix/app.json,target=/run/secrets/app.json,readonly \
+              -e NODE_LABEL="$(hostname)" -p 8000:8000 'finlogix-backend:${ImageTag}'
+            docker run -d --name frontend --restart unless-stopped \
+              --user 101:101 --read-only --cap-drop ALL \
+              --security-opt no-new-privileges:true --pids-limit 128 --memory 128m \
+              --tmpfs /tmp:rw,noexec,nosuid,size=32m,mode=1777 --log-opt max-size=10m --log-opt max-file=3 \
+              -p 8080:8080 'finlogix-frontend:${ImageTag}'
+            python3 - <<'PY'
+            import time, urllib.request
+            for attempt in range(60):
+                try:
+                    for url in ['http://127.0.0.1:8080/', 'http://127.0.0.1:8000/health']:
+                        with urllib.request.urlopen(url, timeout=2) as response:
+                            assert response.status == 200
+                    break
+                except Exception:
+                    time.sleep(2)
+            else:
+                raise SystemExit('Los contenedores no alcanzaron estado operativo')
+            PY
+  AppFleet:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn: [ApiRule, InternetRoute, AppRouteA, AppRouteB]
+    CreationPolicy:
+      ResourceSignal: {Count: 2, Timeout: PT15M}
+    UpdatePolicy:
+      AutoScalingRollingUpdate:
+        MinInstancesInService: 1
+        MaxBatchSize: 1
+        PauseTime: PT15M
+        WaitOnResourceSignals: true
+    Properties:
+      VPCZoneIdentifier: [!Ref AppSubnetA, !Ref AppSubnetB]
+      AvailabilityZoneDistribution: {CapacityDistributionStrategy: balanced-only}
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: !GetAtt LaunchTemplate.LatestVersionNumber
+      MinSize: '2'
+      MaxSize: '3'
+      DesiredCapacity: '2'
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 600
+      TargetGroupARNs: [!Ref FrontendTargets, !Ref BackendTargets]
+      Tags:
+        - {Key: Name, Value: !Sub '${ProjectName}-app-node', PropagateAtLaunch: true}
+Outputs:
+  AlbDns:
+    Value: !GetAtt Alb.DNSName
+  ServiceUrl:
+    Value: !If [UseTLS, !Sub 'https://${PublicHostname}', !Sub 'http://${Alb.DNSName}']
+  AutoScalingGroup:
+    Value: !Ref AppFleet
+  FrontendTargetGroup:
+    Value: !Ref FrontendTargets
+  BackendTargetGroup:
+    Value: !Ref BackendTargets
+  NodeSecurityGroup:
+    Value: !Ref AppSg

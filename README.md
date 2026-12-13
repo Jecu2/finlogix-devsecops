@@ -1,1 +1,44 @@
-# finlogix-devsecops
+# FinLogix Austral
+
+LogixPortal y LogixPay-API para gestión de liquidaciones y trazabilidad de transporte. La aplicación utiliza datos ficticios de demostración.
+
+## Componentes
+
+| Ruta | Contenido |
+| --- | --- |
+| `frontend/` | Portal web servido por Nginx sin privilegios de root; puerto 8080. |
+| `backend/` | API REST con autenticación y consulta protegida; puerto 8000. |
+| `infra/` | Plantillas CloudFormation para almacenamiento, identidad, auditoría, red y cómputo. |
+| `.github/workflows/` | Diagnóstico de la sesión AWS y pipeline de integración y despliegue. |
+| `scripts/` | Validación de parámetros, despliegue y comprobación del servicio. |
+| `tests/` | Pruebas de autenticación y protección de la API ejecutadas por el pipeline. |
+
+## Arquitectura
+
+VPC `10.20.0.0/16` en `us-east-1`, con nodos en `us-east-1a` y `us-east-1b`. Cada nodo ejecuta frontend y backend. Un ALB público dirige `/` al frontend y `/api/*` y `/health` al backend.
+
+Los nodos cuentan con salida a Internet y entrada restringida al Security Group del ALB. Se utiliza aislamiento por Security Groups; las subredes de aplicación no son privadas. Los buckets S3 tienen cifrado, versionamiento y bloqueo de acceso público. Secrets Manager genera la contraseña de acceso y CloudTrail registra las operaciones.
+
+## Despliegue
+
+1. Subir el contenido del proyecto a la raíz del repositorio, conservando las carpetas y usando la rama `main`.
+2. Configurar las credenciales temporales de AWS Academy en GitHub Actions Secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN`.
+3. Ejecutar `00 - Diagnostico AWS Academy` para revisar la sesión y los recursos visibles.
+4. Ejecutar `01 - FinLogix DevSecOps` desde `Run workflow`, activar `deploy` e indicar la IPv4 pública del equipo seguida de `/32`.
+5. Comprobar las pilas `finlogix-base` y `finlogix-app` en CloudFormation. La dirección del portal aparece en la salida `ServiceUrl`.
+
+El modo `managed` crea un perfil de ejecución con permisos específicos. El modo `existing` requiere un perfil autorizado del laboratorio; sus políticas deben revisarse para evaluar mínimo privilegio.
+
+Los controles Gitleaks, Checkov y Trivy deben aprobarse antes del despliegue. El pipeline también valida CloudFormation, ejecuta las pruebas y comprueba los contenedores. Las imágenes desplegadas son las mismas que se examinan.
+
+## Rutas de la API
+
+| Método | Ruta | Función |
+| --- | --- | --- |
+| GET | `/health` | Comprobación de salud. |
+| POST | `/api/v1/auth/login` | Autenticación y emisión de token. |
+| GET | `/api/v1/liquidaciones` | Consulta que requiere token Bearer. |
+
+El usuario y la contraseña se obtienen del secreto `finlogix/app-login`. Los tokens vencen a los 15 minutos y son válidos en ambos nodos.
+
+Para HTTPS se requieren un certificado ACM validado en `us-east-1` y un dominio que apunte al ALB. Sin esos parámetros, el acceso utiliza HTTP restringido por IP y debe limitarse a la demostración con datos ficticios. Los resultados del despliegue y las evidencias deben verificarse en AWS Academy.
