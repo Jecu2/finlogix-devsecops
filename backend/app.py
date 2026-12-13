@@ -1,4 +1,4 @@
-"""API de demostración académica. Datos ficticios, sin conexión financiera real."""
+"""Implemento una API de demostración con datos ficticios, sin conexión financiera real."""
 import base64
 import hashlib
 import hmac
@@ -106,7 +106,7 @@ def handler_for(app):
             self.reply(200, {"access_token": app.token(), "token_type": "Bearer", "expires_in": 900})
 
         def log_message(self, fmt, *args):
-            # Registra método/ruta/código, nunca cuerpos, cabeceras ni contraseñas.
+            # Registro método, ruta y código; no registro cuerpos, cabeceras ni contraseñas.
             print(json.dumps({"node": app.node, "method": self.command,
                               "path": urlsplit(self.path).path, "status": str(args[1]) if len(args) > 1 else ""}), flush=True)
 

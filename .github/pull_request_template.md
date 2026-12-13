@@ -1,16 +1,16 @@
 ## Cambio y motivo
 
-Describir el problema y el comportamiento resultante.
+Explico el problema que resuelvo y el comportamiento que obtengo con el cambio.
 
 ## Validación
 
-- [ ] Gate 1: Gitleaks aprobado.
-- [ ] Gate 2: CloudFormation y Checkov aprobados.
-- [ ] Gate 3: contenedores y Trivy CRITICAL aprobados.
-- [ ] Reportes revisados y vinculados.
-- [ ] Impacto sobre permisos, secretos, acceso de red y consumo AWS explicado.
+- [ ] Verifiqué que el Gate 1 de Gitleaks aprobó.
+- [ ] Verifiqué que el Gate 2 de CloudFormation y Checkov aprobó.
+- [ ] Verifiqué que el Gate 3 de contenedores y Trivy CRITICAL aprobó.
+- [ ] Revisé y vinculé los reportes.
+- [ ] Expliqué el impacto sobre permisos, secretos, acceso de red y consumo de AWS.
 
 ## Aplicación y reversión
 
-Indicar el responsable de aplicar el cambio, su aprobación y cómo volver a la versión anterior.
-Para infraestructura, identificar las pilas y los parámetros afectados. Las credenciales se gestionan en Secrets Manager o GitHub Secrets.
+Identifico al responsable de aplicar el cambio, registro su aprobación y explico cómo vuelvo a la versión anterior.
+Si modifico infraestructura, identifico las pilas y los parámetros afectados. Gestiono las credenciales en Secrets Manager o GitHub Secrets.

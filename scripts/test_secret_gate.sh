@@ -5,7 +5,7 @@ scripts_finlogix=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 prueba_finlogix=$(mktemp -d)
 trap 'rm -rf -- "$prueba_finlogix"' EXIT
 
-# El valor se genera en un Git temporal fuera del repositorio del proyecto.
+# Genero el marcador en un repositorio Git temporal, fuera del proyecto.
 python3 - "$prueba_finlogix" <<'PY'
 import random
 import string
