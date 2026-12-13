@@ -1,4 +1,4 @@
-"""Comprueba la infraestructura real del despliegue sin imprimir secretos."""
+"""Compruebo la infraestructura real del despliegue sin imprimir secretos."""
 import json
 import os
 import subprocess

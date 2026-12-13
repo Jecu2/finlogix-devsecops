@@ -1,6 +1,6 @@
 # FinLogix Austral
 
-LogixPortal y LogixPay-API para gestión de liquidaciones y trazabilidad de transporte. La aplicación utiliza datos ficticios de demostración.
+Implementé LogixPortal y LogixPay-API para demostrar la gestión de liquidaciones y la trazabilidad de transporte. Uso datos ficticios, sin conexión con operaciones financieras reales.
 
 ## Componentes
 
@@ -15,27 +15,27 @@ LogixPortal y LogixPay-API para gestión de liquidaciones y trazabilidad de tran
 
 ## Arquitectura
 
-VPC `10.20.0.0/16` en `us-east-1`, con nodos en `us-east-1a` y `us-east-1b`. Cada nodo ejecuta frontend y backend. Un ALB público dirige `/` al frontend y `/api/*` y `/health` al backend.
+Configuré la VPC `10.20.0.0/16` en `us-east-1`, con nodos en `us-east-1a` y `us-east-1b`. Ejecuto frontend y backend en cada nodo y uso un ALB público para dirigir `/` al frontend y `/api/*` y `/health` al backend.
 
-Los nodos cuentan con salida a Internet y entrada restringida al Security Group del ALB. Se utiliza aislamiento por Security Groups; las subredes de aplicación no son privadas. Los buckets S3 tienen cifrado, versionamiento y bloqueo de acceso público. Secrets Manager genera la contraseña de acceso y CloudTrail registra las operaciones.
+Permití la salida a Internet de los nodos y restringí su entrada al Security Group del ALB. Apliqué aislamiento mediante Security Groups; las subredes de aplicación no son privadas. Configuré cifrado, versionamiento y bloqueo de acceso público en los buckets S3. Uso Secrets Manager para generar la contraseña de acceso y CloudTrail para registrar las operaciones de AWS.
 
 ## Despliegue
 
-1. Proponer los cambios en una rama y abrir una pull request hacia `main`. La rama principal exige los tres gates aprobados y la rama actualizada antes de fusionar.
-2. Configurar las credenciales temporales de AWS Academy en GitHub Actions Secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN`.
-3. Ejecutar `00 - Diagnostico AWS Academy` para revisar la sesión y los recursos visibles.
-4. Ejecutar `01 - FinLogix DevSecOps` desde `Run workflow` sobre `main`, activar `deploy` e indicar la IPv4 pública del equipo seguida de `/32`. En este laboratorio usar `identity_mode=existing` y `existing_profile=LabInstanceProfile`, con la excepción de IAM documentada.
-5. Comprobar las pilas `finlogix-base` y `finlogix-app` en CloudFormation. La dirección del portal aparece en la salida `ServiceUrl`.
+1. Propongo los cambios en una rama y abro una pull request hacia `main`. Antes de fusionar, compruebo que los tres gates aprobaron y que la rama está actualizada.
+2. Configuro las credenciales temporales de AWS Academy en GitHub Actions Secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN`.
+3. Ejecuto `00 - Diagnostico AWS Academy` para revisar la sesión y los recursos visibles.
+4. Ejecuto `01 - FinLogix DevSecOps` desde `Run workflow` sobre `main`, activo `deploy` e indico la IPv4 pública de mi equipo seguida de `/32`. En este laboratorio uso `identity_mode=existing` y `existing_profile=LabInstanceProfile`, con la excepción de IAM documentada.
+5. Compruebo las pilas `finlogix-base` y `finlogix-app` en CloudFormation y obtengo la dirección del portal desde la salida `ServiceUrl`.
 
-El modo `managed` crea un perfil de ejecución con permisos específicos y requiere una cuenta que autorice crear y asignar ese rol. El modo `existing` usa un perfil autorizado del laboratorio. En AWS Academy se comprobó que `LabRole` permite `ec2:CreateVpc` mediante una prueba `--dry-run`, sin crear recursos: por tanto, el mínimo privilegio sigue pendiente. No se deben modificar los roles compartidos de Academy para resolverlo.
+Preparé el modo `managed` para crear un perfil de ejecución con permisos específicos en una cuenta que autorice crear y asignar ese rol. Con el modo `existing` reutilizo un perfil autorizado del laboratorio. En AWS Academy comprobé que `LabRole` permite `ec2:CreateVpc` mediante una prueba `--dry-run`, sin crear recursos; por tanto, todavía no acredito mínimo privilegio. Mantengo esta brecha documentada y no modifico los roles compartidos de Academy para resolverla.
 
-Los controles Gitleaks, Checkov y Trivy deben aprobarse antes del despliegue. El pipeline también valida CloudFormation, ejecuta las pruebas y comprueba los contenedores. Las imágenes desplegadas son las mismas que se examinan.
+Exijo que Gitleaks, Checkov y Trivy aprueben antes del despliegue. También valido CloudFormation, ejecuto las pruebas y compruebo los contenedores desde el pipeline. Despliego las mismas imágenes que examino, sin reconstruirlas después del escaneo.
 
 ## Controles y evidencias de CI/CD
 
-La protección de `main` exige pull requests, los tres checks de GitHub Actions, actualización respecto de la rama principal y resolución de conversaciones. También aplica a administradores e impide pushes forzados y eliminar `main`. No exige un número de aprobaciones humanas mientras no se incorpore un revisor independiente; la aprobación del propio autor no reemplaza esa revisión.
+Configuré la protección de `main` para exigir pull requests, los tres checks de GitHub Actions, actualización respecto de la rama principal y resolución de conversaciones. Apliqué esas restricciones también a administradores y bloqueé los pushes forzados y la eliminación de `main`. Todavía no exijo un número de aprobaciones humanas porque falta incorporar un revisor independiente; mi aprobación como autor no reemplaza esa revisión.
 
-Las acciones de checkout y artefactos están fijadas a commits completos. Gitleaks comprueba el historial y ejecuta antes una autoprueba en un repositorio temporal: genera un marcador sintético, exige rechazo con código 1 y comprueba que el reporte esté redactado. Ese marcador nunca se incorpora al historial del proyecto.
+Fijé las acciones de checkout y artefactos a commits completos. Antes de examinar el historial con Gitleaks, ejecuto una autoprueba en un repositorio temporal: genero un marcador sintético, exijo su rechazo con código 1 y compruebo que el reporte oculte su valor. Mantengo ese marcador de la autoprueba fuera del historial del proyecto.
 
 | Artefacto de Actions | Contenido | Retención |
 | --- | --- | --- |
@@ -45,13 +45,13 @@ Las acciones de checkout y artefactos están fijadas a commits completos. Gitlea
 | `containers` | Imágenes examinadas en un paquete y su checksum SHA-256. | 3 días |
 | `deployment-evidence` | Salidas de CloudFormation y comprobación funcional sin credenciales ni tokens. Solo se genera al desplegar. | 30 días |
 
-CI descarga de nuevo el paquete y verifica su checksum; el job de despliegue lo verifica antes de usar AWS. La descarga también rechaza una discrepancia del digest del artefacto. No se publican archivos de credenciales, `release.env` ni el contenido de Secrets Manager.
+Desde CI descargo de nuevo el paquete y verifico su checksum; repito esa comprobación en el job de despliegue antes de usar AWS. También configuré la descarga para rechazar discrepancias en el digest del artefacto. No publico archivos de credenciales, `release.env` ni el contenido de Secrets Manager.
 
-Las pull requests y los pushes ejecutan CI. El despliegue exige una ejecución manual sobre `main`, `deploy=true` y los tres gates correctos. Los secretos temporales de Academy se renuevan juntos cuando vence la sesión. El diagnóstico solo consulta recursos; sus advertencias de permisos o recursos ausentes no equivalen a una verificación aprobada.
+Ejecuto CI con cada pull request y push. Para desplegar, inicio una ejecución manual sobre `main` con `deploy=true` y exijo los tres gates correctos. Renuevo juntos los secretos temporales de Academy cuando vence la sesión. Uso el diagnóstico para consultar recursos; no interpreto sus advertencias de permisos o recursos ausentes como una verificación aprobada.
 
-La plantilla `infra/monitoring.yaml` corresponde a las alarmas ya desplegadas en `finlogix-monitoring`; valida ambos grupos de destino con `HealthyHostCount < 2` durante dos períodos de 60 segundos. No tiene acciones de notificación. El pipeline valida esta plantilla, pero no vuelve a desplegar esa pila automáticamente.
+Con `infra/monitoring.yaml` desplegué las alarmas de `finlogix-monitoring` para detectar `HealthyHostCount < 2` en ambos grupos de destino durante dos períodos de 60 segundos. Todavía no configuré acciones de notificación. Valido esta plantilla desde el pipeline, pero no vuelvo a desplegar esa pila automáticamente.
 
-El despliegue completo del 13/12/2026 quedó aprobado con dos nodos saludables, uno por AZ, frontend y salud HTTP 200, consulta sin token 401 y autenticación/consulta 200. Ver enlaces, alcance y limitaciones en [las evidencias del pipeline](docs/evidencias_devsecops.md).
+Completé el despliegue del 13/12/2026 y comprobé dos nodos saludables, uno por AZ, frontend y salud HTTP 200, consulta sin token 401 y autenticación/consulta 200. Registré los enlaces, el alcance y las limitaciones en [las evidencias del pipeline](docs/evidencias_devsecops.md).
 
 ## Rutas de la API
 
@@ -61,6 +61,8 @@ El despliegue completo del 13/12/2026 quedó aprobado con dos nodos saludables, 
 | POST | `/api/v1/auth/login` | Autenticación y emisión de token. |
 | GET | `/api/v1/liquidaciones` | Consulta que requiere token Bearer. |
 
-El usuario y la contraseña se obtienen del secreto `finlogix/app-login`. Los tokens vencen a los 15 minutos y son válidos en ambos nodos.
+Obtengo el usuario y la contraseña del secreto `finlogix/app-login`. Uso tokens con una vigencia de 15 minutos, válidos en ambos nodos.
 
-Para HTTPS se requieren un certificado ACM validado en `us-east-1` y un dominio que apunte al ALB. Sin esos parámetros, el acceso utiliza HTTP restringido por IP y debe limitarse a la demostración con datos ficticios. Los resultados del despliegue y las evidencias deben verificarse en AWS Academy.
+Para consultar las liquidaciones, abro el portal, inicio sesión y pulso **Consultar liquidaciones**. Ese botón envía el token en la cabecera `Authorization`. Si abro `/api/v1/liquidaciones` directamente desde la barra del navegador, recibo HTTP 401 porque esa navegación no envía el token. Así compruebo el bloqueo de una petición sin autenticación; no es un fallo del login.
+
+Para habilitar HTTPS necesito un certificado ACM validado en `us-east-1` y un dominio que apunte al ALB. Mientras no disponga de esos parámetros, limito el acceso HTTP a las IP autorizadas y uso únicamente datos ficticios de demostración. Verifico los resultados del despliegue y sus evidencias en AWS Academy.
