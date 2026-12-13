@@ -36,9 +36,13 @@ Las imágenes examinadas se conservaron sin reconstruir en el artefacto `contain
 - Ejecución: https://github.com/Jecu2/finlogix-devsecops/actions/runs/49141868795
 - Se introdujo un marcador sintético con formato de token, nunca emitido por GitHub y sin permisos. No se usaron credenciales reales.
 - Gitleaks examinó 4 commits, detectó 1 coincidencia de la regla `github-pat` y terminó con código 1. La ejecución concluyó en `failure`, como se esperaba.
-- `main` conserva su historial limpio. La rama de prueba no debe fusionarse porque el escáner revisa el historial completo.
+- `main` conserva su historial limpio. La PR se cerró sin fusionar y se retiró la referencia de la rama temporal; el commit, la PR y los registros siguen disponibles como evidencia.
 
 El job `deploy` declara `needs: [gitleaks, iac, images]`. También exige `workflow_dispatch`, `inputs.deploy` verdadero y la referencia `refs/heads/main`. Una ejecución aprobada con `deploy` falso y una PR con fallo no despliegan. En la PR la condición del evento también impide desplegar; la omisión de ese job por sí sola no aísla la causa del bloqueo.
+
+## Alcance del historial y limpieza de la prueba
+
+La ejecución posterior https://github.com/Jecu2/finlogix-devsecops/actions/runs/49142129295 detectó de nuevo el marcador al examinar las ramas remotas descargadas, aunque el marcador no estaba en el historial de `main`. Se retiró la referencia de `prueba-bloqueo-gitleaks` desde la PR cerrada. Se conserva la regla de detección, sin añadir excepciones ni excluir archivos. Restaurar esa rama vuelve a introducir el marcador en el alcance del escaneo.
 
 ## Pendiente para completar CI/CD
 
