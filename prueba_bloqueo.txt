@@ -1,0 +1,7 @@
+PRUEBA ACADEMICA DEL SECURITY GATE
+Este valor es sintetico: nunca fue emitido por GitHub y no tiene acceso a ninguna cuenta.
+Se conserva exclusivamente en esta rama para verificar que Gitleaks rechace el commit.
+
+marcador_ci = "ghp_J7m2Xa9R4v8K1p6C3n5B0t2H9s4D6e8Q1u3W"
+
+NO FUSIONAR ESTA RAMA EN MAIN. El historial de main debe permanecer limpio.
