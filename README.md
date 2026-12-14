@@ -4,14 +4,15 @@ Implementé LogixPortal y LogixPay-API para demostrar la gestión de liquidacion
 
 ## Componentes
 
-| Ruta | Contenido |
+| Componente | Función |
 | --- | --- |
-| `frontend/` | Portal web servido por Nginx sin privilegios de root; puerto 8080. |
-| `backend/` | API REST con autenticación y consulta protegida; puerto 8000. |
-| `infra/` | Plantillas CloudFormation para almacenamiento, identidad, auditoría, red, cómputo y alarmas. |
-| `.github/workflows/` | Diagnóstico de la sesión AWS y pipeline de integración y despliegue. |
-| `scripts/` | Validación de parámetros, despliegue y comprobación del servicio. |
-| `tests/` | Pruebas de autenticación y protección de la API ejecutadas por el pipeline. |
+| [frontend/](frontend/README.md) | LogixPortal: formulario de acceso y consultas autenticadas, servido por Nginx en el puerto 8080. |
+| [backend/](backend/README.md) | LogixPay-API: salud, autenticación y consulta protegida de liquidaciones en el puerto 8000. |
+| [infra/](infra/README.md) | CloudFormation: red Multi-AZ, balanceador, nodos, identidad, secretos, almacenamiento y auditoría. |
+| [.github/](.github/README.md) | GitHub Actions: diagnóstico de AWS, tres gates y despliegue manual controlado. |
+| [scripts/](scripts/README.md) | Validación de entradas, escaneo, empaquetado, despliegue y comprobación del servicio. |
+| [tests/](tests/README.md) | Ocho pruebas locales de autenticación, protección y validez de tokens entre nodos. |
+| [docs/](docs/README.md) | Evidencias de ejecuciones, despliegue y alcance de los controles de seguridad. |
 
 ## Arquitectura
 
@@ -47,7 +48,7 @@ Fijé las acciones de checkout y artefactos a commits completos. Antes de examin
 
 Desde CI descargo de nuevo el paquete y verifico su checksum; repito esa comprobación en el job de despliegue antes de usar AWS. También configuré la descarga para rechazar discrepancias en el digest del artefacto. No publico archivos de credenciales, `release.env` ni el contenido de Secrets Manager.
 
-Ejecuto CI con cada pull request y push. Para desplegar, inicio una ejecución manual sobre `main` con `deploy=true` y exijo los tres gates correctos. Renuevo juntos los secretos temporales de Academy cuando vence la sesión. Uso el diagnóstico para consultar recursos; no interpreto sus advertencias de permisos o recursos ausentes como una verificación aprobada.
+Ejecuto CI con cada pull request dirigida a `main` y con cada push a `main`. Para desplegar, inicio una ejecución manual sobre `main` con `deploy=true` y exijo los tres gates correctos. Renuevo juntos los secretos temporales de Academy cuando vence la sesión. Uso el diagnóstico para consultar recursos; no interpreto sus advertencias de permisos o recursos ausentes como una verificación aprobada.
 
 Con `infra/monitoring.yaml` desplegué las alarmas de `finlogix-monitoring` para detectar `HealthyHostCount < 2` en ambos grupos de destino durante dos períodos de 60 segundos. Todavía no configuré acciones de notificación. Valido esta plantilla desde el pipeline, pero no vuelvo a desplegar esa pila automáticamente.
 

@@ -1,3 +1,4 @@
+# Excluyo artefactos locales, archivos de entorno y credenciales del versionado.
 .env
 .env.*
 !.env.example

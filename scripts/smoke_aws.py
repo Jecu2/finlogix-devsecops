@@ -1,4 +1,7 @@
-"""Compruebo la infraestructura real del despliegue sin imprimir secretos."""
+"""Verifico los nodos, los targets y las rutas del despliegue en AWS.
+
+Compruebo salud y autenticación por el ALB sin imprimir contraseñas ni tokens.
+"""
 import json
 import os
 import subprocess

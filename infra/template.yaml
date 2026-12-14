@@ -1,3 +1,4 @@
+# Defino la red Multi-AZ, el balanceador y los nodos que ejecutan frontend y backend.
 AWSTemplateFormatVersion: '2010-09-09'
 Description: FinLogix - ALB y dos nodos Multi-AZ con Docker no-root
 Parameters:

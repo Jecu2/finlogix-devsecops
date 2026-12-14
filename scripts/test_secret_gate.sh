@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Compruebo el rechazo de un secreto sintético y la ocultación de su valor en el reporte.
 set -Eeuo pipefail
 
 scripts_finlogix=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
