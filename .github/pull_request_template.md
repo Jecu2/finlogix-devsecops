@@ -1,6 +1,7 @@
 ## Cambio y motivo
 
 Explico el problema que resuelvo y el comportamiento que obtengo con el cambio.
+Identifico el componente afectado y relaciono el cambio con el resultado que verifico.
 
 ## Validación
 
