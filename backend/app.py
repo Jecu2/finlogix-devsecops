@@ -1,4 +1,7 @@
-"""Implemento una API de demostración con datos ficticios, sin conexión financiera real."""
+"""Implemento LogixPay-API: salud, login y liquidaciones protegidas.
+
+Uso datos ficticios y leo la credencial desde un archivo externo a la imagen.
+"""
 import base64
 import hashlib
 import hmac
