@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Examino el historial con Gitleaks y guardo un reporte que oculta los valores detectados.
 set -Eeuo pipefail
 
 repositorio_finlogix=$(realpath "${1:-.}")
